@@ -1,0 +1,38 @@
+{
+  "name": "excalidraw-desktop",
+  "productName": "Excalidraw",
+  "version": "0.18.1",
+  "description": "Excalidraw whiteboard for Linux",
+  "homepage": "https://excalidraw.com",
+  "desktopName": "com.excalidraw.desktop.desktop",
+  "author": "Excalidraw contributors",
+  "license": "MIT",
+  "main": "main.cjs",
+  "build": {
+    "appId": "com.excalidraw.desktop",
+    "electronVersion": "45.8.2",
+    "directories": {
+      "output": "../dist"
+    },
+    "files": ["main.cjs", "web/**/*", "LICENSE"],
+    "fileAssociations": [{
+      "ext": "excalidraw",
+      "mimeType": "application/vnd.excalidraw+json",
+      "description": "Excalidraw drawing"
+    }],
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Graphics",
+      "syncDesktopName": true,
+      "icon": "web/android-chrome-512x512.png",
+      "maintainer": "Excalidraw AppImage Builder",
+      "artifactName": "Excalidraw-${version}-desktop.2-${arch}.${ext}"
+    },
+    "appImage": {
+      "compression": "gzip"
+    }
+  }
+}
