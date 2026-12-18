@@ -1,0 +1,91 @@
+name: Build Linux release
+
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.upstream.outputs.tag }}
+    steps:
+      - id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/excalidraw/excalidraw/releases/latest --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if ! grep -Fxq -- "$tag" <<< "$releases"; then
+            printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [appimage, deb, rpm]
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils libcrypt1 rpm xz-utils
+      - name: Build package
+        env:
+          RELEASE_TAG: ${{ needs.check.outputs.tag }}
+          FORMAT: ${{ matrix.format }}
+          ARCH: ${{ matrix.arch }}
+        run: bash ./build-appimage.sh "$RELEASE_TAG" --format "$FORMAT" --arch "$ARCH" --output-dir dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.format }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          appimages=(*.AppImage)
+          debs=(*.deb)
+          rpms=(*.rpm)
+          [[ ${#appimages[@]} = 2 && ${#debs[@]} = 2 && ${#rpms[@]} = 2 ]]
+          files=("${appimages[@]}" "${debs[@]}" "${rpms[@]}")
+          sha256sum -- "${files[@]}" > SHA256SUMS
+          gh release create "$RELEASE_TAG" "${files[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Excalidraw $RELEASE_TAG for Linux" \
+            --notes "Unofficial Linux builds of [upstream Excalidraw $RELEASE_TAG](https://github.com/excalidraw/excalidraw/releases/tag/$RELEASE_TAG). Choose AppImage, DEB, or RPM for x86-64 or ARM64."
